@@ -13,14 +13,14 @@ router = APIRouter()
 # ============================================================
 
 @router.post("/preprocessing/{dataset_id}/run")
-def run_preprocessing_pipeline(dataset_id: int, db: Session = Depends(get_db)):
+def run_preprocessing_pipeline(dataset_id: int, db: Session = Depends(get_db), strip_html: bool = True, remove_urls: bool = True):
     reviews = db.query(FactReview).filter(FactReview.dataset_id == dataset_id).all()
     if not reviews:
         raise HTTPException(status_code=404, detail="No reviews found in warehouse for this dataset")
 
     cleaned_count = 0
     for r in reviews:
-        res = clean_text(r.review_text_original or "")
+        res = clean_text(r.review_text_original or "", strip_html, remove_urls)
         r.review_text_clean = res["cleaned"]
         cleaned_count += 1
 
@@ -44,28 +44,30 @@ def get_preprocessing_status(dataset_id: int, db: Session = Depends(get_db)):
 
     return {
         "dataset_id": dataset_id,
-        "status": "completed" if (total > 0 and cleaned >= total) else ("running" if cleaned > 0 else "pending"),
+        "status": "completed" if (total > 0 and cleaned >= total) else "pending",
+        "first_review_id": db.query(FactReview.fact_id).filter_by(dataset_id=dataset_id).order_by(FactReview.fact_id).limit(1).scalar(),
         "processed_count": cleaned,
         "total_count": total
     }
 
 
 @router.get("/preprocessing/{dataset_id}/inspect/{review_id}")
-def inspect_review(dataset_id: int, review_id: int, db: Session = Depends(get_db)):
+def inspect_review(dataset_id: int, review_id: int, db: Session = Depends(get_db), strip_html: bool = True, remove_urls: bool = True, lemmatize: bool = True):
     review = db.query(FactReview).filter(
         FactReview.dataset_id == dataset_id,
         FactReview.fact_id == review_id
     ).first()
 
     if not review:
-        review = db.query(FactReview).filter(FactReview.dataset_id == dataset_id).first()
+        raise HTTPException(404, "Review ID not found in this dataset")
 
-    if not review:
-        raise HTTPException(status_code=404, detail="No reviews found for this dataset")
 
     orig_text = review.review_text_original or ""
-    clean_res = clean_text(orig_text)
-    nlp_res = process_text(clean_res["cleaned"])
+    clean_res = clean_text(orig_text, strip_html, remove_urls)
+    try:
+        nlp_res = process_text(clean_res["cleaned"], lemmatize)
+    except LookupError:
+        raise HTTPException(503, "Install the NLTK stopwords and wordnet resources.")
 
     return {
         "review_id": review.fact_id,
@@ -155,4 +157,7 @@ def run_nlp(dataset_id: int, sample_size: int = 50, db: Session = Depends(get_db
 
 @router.get("/datasets/{dataset_id}/preprocess/sample")
 def get_preprocess_sample(dataset_id: int, db: Session = Depends(get_db)):
-    return inspect_review(dataset_id, 1, db)
+    first = db.query(FactReview.fact_id).filter_by(dataset_id=dataset_id).order_by(FactReview.fact_id).first()
+    if not first:
+        raise HTTPException(404, "Dataset has no reviews")
+    return inspect_review(dataset_id, first.fact_id, db)

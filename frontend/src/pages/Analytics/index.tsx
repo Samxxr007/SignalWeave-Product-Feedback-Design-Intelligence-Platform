@@ -92,26 +92,11 @@ export const Analytics: React.FC = () => {
     )
   }
 
-  // Fallback OLAP table and chart data if server is cold
-  const olapData =
-    olapResponse?.data ||
-    (selectedDimension === 'category'
-      ? [
-          { name: 'Smartphones', value: 4.1, count: 1240, neg_pct: 18.2 },
-          { name: 'Laptops', value: 3.8, count: 860, neg_pct: 28.5 },
-          { name: 'Audio & Headphones', value: 4.4, count: 620, neg_pct: 12.1 },
-          { name: 'Wearables', value: 3.5, count: 480, neg_pct: 35.0 },
-          { name: 'Smart Home', value: 4.2, count: 390, neg_pct: 16.4 },
-        ]
-      : [
-          { name: 'Online Store', value: 4.2, count: 1800, neg_pct: 16.0 },
-          { name: 'Amazon Reviews', value: 3.9, count: 950, neg_pct: 24.0 },
-          { name: 'Customer Support', value: 2.8, count: 420, neg_pct: 58.0 },
-          { name: 'In-App Feedback', value: 4.3, count: 320, neg_pct: 14.0 },
-        ])
+  const olapData = olapResponse?.data ?? []
 
   // OLAP Actions
   const handleDrillDown = (item: any) => {
+    if (selectedDimension !== 'category' || activeDrill) return
     setActiveDrill(item.name)
     setBreadcrumbs((prev) => [...prev, item.name])
     if (selectedDimension === 'category') setSelectedDimension('product')
@@ -120,7 +105,7 @@ export const Analytics: React.FC = () => {
   const handleRollUp = () => {
     if (breadcrumbs.length > 1) {
       setBreadcrumbs((prev) => prev.slice(0, prev.length - 1))
-      if (selectedDimension === 'product') setSelectedDimension('category')
+      setSelectedDimension('category')
       setActiveDrill(null)
     }
   }
@@ -275,7 +260,7 @@ export const Analytics: React.FC = () => {
                 <Bar
                   dataKey="value"
                   name={selectedMeasure}
-                  onClick={(entry) => handleDrillDown(entry)}
+                  onClick={(entry) => handleDrillDown(entry.payload)}
                   cursor="pointer"
                   radius={[4, 4, 0, 0]}
                 >
@@ -320,6 +305,7 @@ export const Analytics: React.FC = () => {
                   align: 'center',
                   render: (r) => (
                     <button
+                      disabled={selectedDimension !== 'category' || !!activeDrill}
                       onClick={() => handleDrillDown(r)}
                       className="text-xs font-mono text-teal hover:underline"
                     >
@@ -358,20 +344,7 @@ export const Analytics: React.FC = () => {
           </div>
         </div>
 
-        {trendData && trendData.length > 0 ? (
-          <RatingTrend data={trendData} />
-        ) : (
-          <RatingTrend
-            data={[
-              { period: '2024-01', avg_rating: 4.1, review_count: 240 },
-              { period: '2024-02', avg_rating: 4.2, review_count: 310 },
-              { period: '2024-03', avg_rating: 3.9, review_count: 420 },
-              { period: '2024-04', avg_rating: 3.7, review_count: 530 },
-              { period: '2024-05', avg_rating: 3.8, review_count: 490 },
-              { period: '2024-06', avg_rating: 4.3, review_count: 610 },
-            ]}
-          />
-        )}
+        <RatingTrend data={trendData ?? []} />
       </div>
 
       {/* Product Performance Matrix */}
@@ -429,17 +402,7 @@ export const Analytics: React.FC = () => {
               ),
             },
           ]}
-          data={
-            productMatrix && productMatrix.length > 0
-              ? productMatrix
-              : [
-                  { product: 'PhoneX Pro', avg_rating: 3.9, review_count: 780, sentiment_score: 0.12, negative_pct: 22.4 },
-                  { product: 'UltraBook Air 15', avg_rating: 4.4, review_count: 540, sentiment_score: 0.54, negative_pct: 11.2 },
-                  { product: 'SonicBuds Active', avg_rating: 3.4, review_count: 420, sentiment_score: -0.22, negative_pct: 38.6 },
-                  { product: 'VisionWatch Ultra', avg_rating: 3.6, review_count: 310, sentiment_score: -0.15, negative_pct: 31.0 },
-                  { product: 'HomePod Studio', avg_rating: 4.5, review_count: 220, sentiment_score: 0.62, negative_pct: 8.5 },
-                ]
-          }
+          data={productMatrix ?? []}
           pageSize={5}
         />
       </div>

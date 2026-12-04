@@ -24,6 +24,7 @@ export const Opportunities: React.FC = () => {
   const { toast } = useToast()
   const { activeDatasetId, activeDatasetName } = useAppStore()
 
+  const [ranking, setRanking] = useState<PainIndexResult[] | null>(null)
   // Weight sliders
   const [wNeg, setWNeg] = useState(0.35)
   const [wFreq, setWFreq] = useState(0.25)
@@ -53,15 +54,14 @@ export const Opportunities: React.FC = () => {
   const recalcMutation = useMutation({
     mutationFn: () =>
       innovationApi.calculatePainIndex(activeDatasetId!, {
-        w_neg: wNeg,
-        w_freq: wFreq,
-        w_recency: wRecency,
-        w_rating: wRating,
+        neg_pct: wNeg,
+        freq: wFreq,
+        recency: wRecency,
+        rating_impact: wRating,
       }),
-    onSuccess: () => {
+    onSuccess: ({data}) => {
+      setRanking(data)
       toast('Pain Index weights recalculated!', 'success')
-      queryClient.invalidateQueries({ queryKey: ['pain-index', activeDatasetId] })
-      queryClient.invalidateQueries({ queryKey: ['opportunity-map', activeDatasetId] })
     },
     onError: (err: any) => toast(err?.message || 'Calculation error', 'error'),
   })
@@ -71,7 +71,7 @@ export const Opportunities: React.FC = () => {
     mutationFn: (payload: { aspect: string; effort: number }) =>
       innovationApi.setEffortEstimate({
         dataset_id: activeDatasetId,
-        aspect: payload.aspect,
+        aspect_name: payload.aspect,
         effort: payload.effort,
       }),
     onSuccess: () => {
@@ -93,83 +93,9 @@ export const Opportunities: React.FC = () => {
   }
 
   // Fallback items if backend not populated
-  const painList: PainIndexResult[] =
-    painData && painData.length > 0
-      ? painData
-      : [
-          {
-            aspect: 'battery_drain',
-            pain_score: 84.5,
-            neg_pct: 78.4,
-            frequency: 0.88,
-            recency_growth: 1.45,
-            rating_impact: 1.85,
-            mention_count: 520,
-            factor_breakdown: {
-              neg_pct_contribution: 27.4,
-              freq_contribution: 22.0,
-              recency_contribution: 21.8,
-              rating_contribution: 13.3,
-            },
-          },
-          {
-            aspect: 'overheating_charge',
-            pain_score: 72.1,
-            neg_pct: 68.0,
-            frequency: 0.62,
-            recency_growth: 1.2,
-            rating_impact: 1.4,
-            mention_count: 340,
-            factor_breakdown: {
-              neg_pct_contribution: 23.8,
-              freq_contribution: 15.5,
-              recency_contribution: 18.0,
-              rating_contribution: 14.8,
-            },
-          },
-          {
-            aspect: 'bluetooth_stutter',
-            pain_score: 61.3,
-            neg_pct: 54.2,
-            frequency: 0.45,
-            recency_growth: 0.8,
-            rating_impact: 1.1,
-            mention_count: 220,
-            factor_breakdown: {
-              neg_pct_contribution: 19.0,
-              freq_contribution: 11.2,
-              recency_contribution: 16.0,
-              rating_contribution: 15.1,
-            },
-          },
-          {
-            aspect: 'software_crash_launch',
-            pain_score: 54.8,
-            neg_pct: 62.0,
-            frequency: 0.32,
-            recency_growth: 0.4,
-            rating_impact: 1.6,
-            mention_count: 180,
-            factor_breakdown: {
-              neg_pct_contribution: 21.7,
-              freq_contribution: 8.0,
-              recency_contribution: 10.0,
-              rating_contribution: 15.1,
-            },
-          },
-        ]
+  const painList: PainIndexResult[] = ranking ?? painData ?? []
 
-  const matrixList: OpportunityMapItem[] =
-    oppData && oppData.length > 0
-      ? oppData
-      : [
-          { aspect: 'battery_drain', pain_score: 84.5, effort_estimate: 7, mention_count: 520, quadrant: 'strategic' },
-          { aspect: 'overheating_charge', pain_score: 72.1, effort_estimate: 4, mention_count: 340, quadrant: 'quick_win' },
-          { aspect: 'bluetooth_stutter', pain_score: 61.3, effort_estimate: 3, mention_count: 220, quadrant: 'quick_win' },
-          { aspect: 'software_crash_launch', pain_score: 54.8, effort_estimate: 2, mention_count: 180, quadrant: 'quick_win' },
-          { aspect: 'chassis_scratches', pain_score: 32.4, effort_estimate: 8, mention_count: 90, quadrant: 'low_priority' },
-          { aspect: 'speaker_distortion', pain_score: 41.0, effort_estimate: 4, mention_count: 110, quadrant: 'investigate' },
-        ]
+  const matrixList: OpportunityMapItem[] = (oppData ?? []).map(item => ({...item, pain_score: painList.find(p => p.aspect === item.aspect)?.pain_score ?? item.pain_score}))
 
   const totalWeight = (wNeg + wFreq + wRecency + wRating).toFixed(2)
 
@@ -201,7 +127,7 @@ export const Opportunities: React.FC = () => {
           </div>
           <button
             onClick={() => recalcMutation.mutate()}
-            disabled={recalcMutation.isPending}
+            disabled={recalcMutation.isPending || totalWeight !== '1.00'}
             className="btn-primary flex items-center gap-2 self-start"
           >
             <RefreshCw size={15} className={recalcMutation.isPending ? 'animate-spin' : ''} />

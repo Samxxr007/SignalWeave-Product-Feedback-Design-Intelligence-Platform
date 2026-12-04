@@ -1,3 +1,4 @@
+from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
@@ -32,6 +33,12 @@ def trigger_aspect_extraction_frontend(dataset_id: int = Query(...), db: Session
     return result
 
 
+def samples(reviews, indices):
+    return [{"id": r.fact_id, "text": r.review_text_original, "rating": r.rating,
+             "date": str(r.review_date), "sentiment": r.sentiment_label}
+            for r in (reviews[i] for i in indices)]
+
+
 @router.post("/mining/topics/run")
 def trigger_topic_modelling_frontend(
     dataset_id: int = Query(...),
@@ -41,6 +48,11 @@ def trigger_topic_modelling_frontend(
     reviews = db.query(FactReview).filter(FactReview.dataset_id == dataset_id).all()
     texts = [r.review_text_clean or r.review_text_original or "" for r in reviews]
     res = run_topic_modelling(texts, n_components=n_components, n_top_words=10)
+
+    if res.get("error"):
+        raise HTTPException(422, res["error"])
+    for t in res["topics"]:
+        t["representative_reviews"] = samples(reviews, t["representative_doc_indices"])
 
     run = MiningRun(
         dataset_id=dataset_id,
@@ -65,6 +77,12 @@ def trigger_clustering_frontend(
     texts = [r.review_text_clean or r.review_text_original or "" for r in reviews]
     review_ids = [r.fact_id for r in reviews]
     res = run_kmeans(texts, review_ids, k=k)
+
+    if res.get("error"):
+        raise HTTPException(422, res["error"])
+    for c in res["clusters"]:
+        c["representative_reviews"] = samples(reviews, c["representative_indices"])
+        c["sentiment_distribution"] = dict(Counter(reviews[i].sentiment_label for i in c["member_indices"]))
 
     run = MiningRun(
         dataset_id=dataset_id,
@@ -100,6 +118,9 @@ def trigger_association_frontend(
     aspect_baskets = list(baskets_dict.values())
     res = run_apriori(aspect_baskets, min_support=min_support, min_confidence=min_confidence)
 
+    if res.get("error"):
+        raise HTTPException(422, res["error"])
+
     run = MiningRun(
         dataset_id=dataset_id,
         algorithm="Apriori",
@@ -124,7 +145,8 @@ def get_mining_history(dataset_id: int = Query(...), db: Session = Depends(get_d
     )
     return [
         {
-            "run_id": r.run_id,
+            "run_id": r.run_id, "id": r.run_id, "mining_type": r.algorithm,
+            "started_at": r.executed_at.isoformat() if r.executed_at else None,
             "dataset_id": r.dataset_id,
             "algorithm": r.algorithm,
             "parameters": r.parameters,

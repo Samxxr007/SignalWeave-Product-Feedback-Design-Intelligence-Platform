@@ -31,12 +31,9 @@ export const RoadmapSimulator: React.FC = () => {
   const { activeDatasetId, activeDatasetName } = useAppStore()
 
   // Selected aspects in current working scenario
-  const [selectedAspects, setSelectedAspects] = useState<SelectedImprovement[]>([
-    { aspect: 'battery_drain', pain_score: 84.5, effort: 6, mention_count: 520 },
-    { aspect: 'overheating_charge', pain_score: 72.1, effort: 4, mention_count: 340 },
-  ])
+  const [selectedAspects, setSelectedAspects] = useState<SelectedImprovement[]>([])
 
-  const [scenarioName, setScenarioName] = useState('Q3 Battery & Thermal Initiative')
+  const [scenarioName, setScenarioName] = useState('New scenario')
   const [comparing, setComparing] = useState(false)
 
   // Fetch pain index items
@@ -73,16 +70,7 @@ export const RoadmapSimulator: React.FC = () => {
     )
   }
 
-  const availableAspects: PainIndexResult[] =
-    painData && painData.length > 0
-      ? painData
-      : [
-          { aspect: 'battery_drain', pain_score: 84.5, neg_pct: 78, frequency: 0.8, recency_growth: 1.2, rating_impact: 1.8, mention_count: 520, factor_breakdown: { neg_pct_contribution: 25, freq_contribution: 20, recency_contribution: 20, rating_contribution: 19 } },
-          { aspect: 'overheating_charge', pain_score: 72.1, neg_pct: 68, frequency: 0.6, recency_growth: 1.1, rating_impact: 1.4, mention_count: 340, factor_breakdown: { neg_pct_contribution: 20, freq_contribution: 18, recency_contribution: 18, rating_contribution: 16 } },
-          { aspect: 'bluetooth_stutter', pain_score: 61.3, neg_pct: 54, frequency: 0.4, recency_growth: 0.8, rating_impact: 1.1, mention_count: 220, factor_breakdown: { neg_pct_contribution: 18, freq_contribution: 12, recency_contribution: 15, rating_contribution: 16 } },
-          { aspect: 'software_crash_launch', pain_score: 54.8, neg_pct: 62, frequency: 0.3, recency_growth: 0.4, rating_impact: 1.6, mention_count: 180, factor_breakdown: { neg_pct_contribution: 20, freq_contribution: 8, recency_contribution: 11, rating_contribution: 15 } },
-          { aspect: 'camera_low_light_noise', pain_score: 48.2, neg_pct: 42, frequency: 0.25, recency_growth: 0.5, rating_impact: 0.9, mention_count: 150, factor_breakdown: { neg_pct_contribution: 15, freq_contribution: 10, recency_contribution: 11, rating_contribution: 12 } },
-        ]
+  const availableAspects: PainIndexResult[] = painData ?? []
 
   const handleAddAspect = (item: PainIndexResult) => {
     if (selectedAspects.some((a) => a.aspect === item.aspect)) return
@@ -104,15 +92,14 @@ export const RoadmapSimulator: React.FC = () => {
 
   // Calculate Impact Estimates
   const totalReviewsAddressed = selectedAspects.reduce((sum, item) => sum + item.mention_count, 0)
-  const totalPainReduction = selectedAspects.reduce((sum, item) => sum + item.pain_score * 0.45, 0) // hypothetical heuristic
+  const totalPainReduction = selectedAspects.reduce((sum, item) => sum + item.pain_score, 0) // hypothetical heuristic
   const totalEffortPoints = selectedAspects.reduce((sum, item) => sum + item.effort, 0)
 
   const handleSaveScenario = () => {
     const payload = {
       dataset_id: activeDatasetId,
       name: scenarioName,
-      selected_aspects: selectedAspects.map((a) => a.aspect),
-      effort_estimates: selectedAspects.reduce((acc, curr) => ({ ...acc, [curr.aspect]: curr.effort }), {}),
+      improvements: selectedAspects.map(a => ({ aspect_name: a.aspect, effort_estimate: a.effort })),
     }
     saveScenarioMutation.mutate(payload)
   }
@@ -334,39 +321,7 @@ export const RoadmapSimulator: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {(savedScenarios && savedScenarios.length > 0
-            ? savedScenarios
-            : [
-                {
-                  id: 1,
-                  name: 'Baseline Bug Triage Sprint',
-                  dataset_id: 1,
-                  selected_aspects: ['software_crash_launch', 'bluetooth_stutter'],
-                  effort_estimates: { software_crash_launch: 2, bluetooth_stutter: 3 },
-                  created_at: '2024-05-02',
-                  estimated_impact: {
-                    reviews_addressed: 400,
-                    aspects_resolved: 2,
-                    pain_reduction: 48.0,
-                    improvements: [],
-                  },
-                },
-                {
-                  id: 2,
-                  name: 'Flagship Hardware Overhaul',
-                  dataset_id: 1,
-                  selected_aspects: ['battery_drain', 'overheating_charge'],
-                  effort_estimates: { battery_drain: 7, overheating_charge: 5 },
-                  created_at: '2024-05-03',
-                  estimated_impact: {
-                    reviews_addressed: 860,
-                    aspects_resolved: 2,
-                    pain_reduction: 70.4,
-                    improvements: [],
-                  },
-                },
-              ]
-          ).map((sc) => (
+          {(savedScenarios ?? []).map((sc) => (
             <div key={sc.id} className="p-4 rounded-xl border border-stone bg-white space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="font-display font-semibold text-pine text-base">{sc.name}</h4>

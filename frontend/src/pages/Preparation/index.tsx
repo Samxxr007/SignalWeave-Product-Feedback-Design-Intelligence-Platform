@@ -16,7 +16,7 @@ export const Preparation: React.FC = () => {
   const [stripHtml, setStripHtml] = useState(true)
   const [removeUrls, setRemoveUrls] = useState(true)
   const [lemmatize, setLemmatize] = useState(true)
-  const [sampleReviewId, setSampleReviewId] = useState<number>(1)
+  const [sampleReviewId, setSampleReviewId] = useState<number | undefined>(undefined)
 
   // Fetch quality report
   const { data: qualityReport, isLoading: loadingQuality } = useQuery<QualityReport>({
@@ -33,18 +33,22 @@ export const Preparation: React.FC = () => {
     refetchInterval: (query) => (query.state.data?.status === 'running' ? 2000 : false),
   })
 
+  const reviewId = sampleReviewId ?? status?.first_review_id
+  const options = { strip_html: stripHtml, remove_urls: removeUrls }
+
   // Inspect specific review
-  const { data: inspection, refetch: refetchInspection } = useQuery<ReviewInspection>({
-    queryKey: ['inspect-review', activeDatasetId, sampleReviewId],
-    queryFn: async () => (await preprocessingApi.inspect(activeDatasetId!, sampleReviewId)).data,
-    enabled: activeDatasetId !== null,
+  const { data: inspection, error: inspectionError, refetch: refetchInspection } = useQuery<ReviewInspection>({
+    queryKey: ['inspect-review', activeDatasetId, reviewId, options, lemmatize],
+    queryFn: async () => (await preprocessingApi.inspect(activeDatasetId!, reviewId!, {...options, lemmatize})).data,
+    enabled: !!activeDatasetId && !!reviewId,
+    retry: false,
   })
 
   // Run Preprocessing Mutation
   const runMutation = useMutation({
     mutationFn: async () => {
       if (!activeDatasetId) return
-      return (await preprocessingApi.run(activeDatasetId)).data
+      return (await preprocessingApi.run(activeDatasetId, options)).data
     },
     onSuccess: () => {
       toast('Preprocessing NLP pipeline initiated!', 'success')
@@ -204,7 +208,7 @@ export const Preparation: React.FC = () => {
                 className="mt-0.5 accent-teal"
               />
               <div className="text-xs">
-                <span className="font-mono font-bold text-pine block">URL & Email Removal</span>
+                <span className="font-mono font-bold text-pine block">URL Removal</span>
                 <span className="text-graphite">Strip web links, handles, and private customer tokens.</span>
               </div>
             </label>
@@ -217,7 +221,7 @@ export const Preparation: React.FC = () => {
                 className="mt-0.5 accent-teal"
               />
               <div className="text-xs">
-                <span className="font-mono font-bold text-pine block">WordNet Lemmatization</span>
+                <span className="font-mono font-bold text-pine block">Lemmatize Inspector Keywords</span>
                 <span className="text-graphite">Reduce inflectional forms to root dictionary headwords.</span>
               </div>
             </label>
@@ -243,11 +247,12 @@ export const Preparation: React.FC = () => {
             <input
               type="number"
               min={1}
-              value={sampleReviewId}
+              value={reviewId ?? ''}
               onChange={(e) => setSampleReviewId(Number(e.target.value) || 1)}
               className="w-20 p-1.5 text-xs font-mono border border-stone rounded-lg bg-white text-center"
             />
             <button
+              disabled={!reviewId}
               onClick={() => refetchInspection()}
               className="btn-ghost text-xs py-1.5 px-3"
             >
@@ -329,7 +334,7 @@ export const Preparation: React.FC = () => {
           </div>
         ) : (
           <div className="p-6 text-center text-xs font-mono text-graphite">
-            Select a review ID to inspect before-and-after normalization.
+            {(inspectionError as any)?.response?.data?.detail ?? 'Select a review ID to inspect.'}
           </div>
         )}
       </div>

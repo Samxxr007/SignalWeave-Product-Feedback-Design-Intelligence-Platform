@@ -52,11 +52,5 @@ def apply_mapping(df: pd.DataFrame, column_mapping: Dict[str, str]) -> pd.DataFr
     """
     Apply column mapping to DataFrame, returning only mapped columns with internal names.
     """
-    rename_map = {v: k for k, v in column_mapping.items() if v in df.columns}
-    df_mapped = df.rename(columns=rename_map)
-
-    # Keep only internal columns that exist
-    cols_to_keep = [c for c in INTERNAL_COLUMNS if c in df_mapped.columns]
-    df_result = df_mapped[cols_to_keep].copy()
-
-    return df_result
+    return pd.DataFrame({key: df[source] for key, source in column_mapping.items()
+                         if key in INTERNAL_COLUMNS and source in df.columns}, index=df.index)

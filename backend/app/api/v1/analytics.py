@@ -99,73 +99,21 @@ def get_olap_query(
     filter_value: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
-    query = db.query(FactReview).filter(FactReview.dataset_id == dataset_id)
-
-    if dimension == "category":
-        results = (
-            db.query(
-                DimCategory.category_name.label("name"),
-                func.count(FactReview.fact_id).label("count"),
-                func.avg(FactReview.rating).label("avg_rating"),
-                func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)).label("neg_count")
-            )
-            .join(DimCategory, FactReview.category_sk == DimCategory.category_sk)
-            .filter(FactReview.dataset_id == dataset_id)
-            .group_by(DimCategory.category_name)
-            .all()
-        )
-    elif dimension == "product":
-        q = (
-            db.query(
-                DimProduct.product_name.label("name"),
-                func.count(FactReview.fact_id).label("count"),
-                func.avg(FactReview.rating).label("avg_rating"),
-                func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)).label("neg_count")
-            )
-            .join(DimProduct, FactReview.product_sk == DimProduct.product_sk)
-            .filter(FactReview.dataset_id == dataset_id)
-        )
-        if filter_value:
-            q = q.join(DimCategory, FactReview.category_sk == DimCategory.category_sk).filter(DimCategory.category_name == filter_value)
-        results = q.group_by(DimProduct.product_name).all()
-    elif dimension == "source":
-        results = (
-            db.query(
-                DimSource.source_name.label("name"),
-                func.count(FactReview.fact_id).label("count"),
-                func.avg(FactReview.rating).label("avg_rating"),
-                func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)).label("neg_count")
-            )
-            .join(DimSource, FactReview.source_sk == DimSource.source_sk)
-            .filter(FactReview.dataset_id == dataset_id)
-            .group_by(DimSource.source_name)
-            .all()
-        )
-    elif dimension == "sentiment":
-        results = (
-            db.query(
-                FactReview.sentiment_label.label("name"),
-                func.count(FactReview.fact_id).label("count"),
-                func.avg(FactReview.rating).label("avg_rating"),
-                func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)).label("neg_count")
-            )
-            .filter(FactReview.dataset_id == dataset_id)
-            .group_by(FactReview.sentiment_label)
-            .all()
-        )
-    else:  # period / default
-        results = (
-            db.query(
-                DimDate.month_name.label("name"),
-                func.count(FactReview.fact_id).label("count"),
-                func.avg(FactReview.rating).label("avg_rating"),
-                func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)).label("neg_count")
-            )
-            .join(DimDate, FactReview.date_sk == DimDate.date_sk)
-            .filter(FactReview.dataset_id == dataset_id)
-            .group_by(DimDate.month_name)
-            .all()
-        )
+    groups = {"category": DimCategory.category_name, "product": DimProduct.product_name,
+              "source": DimSource.source_name, "period": DimDate.month_name, "sentiment": FactReview.sentiment_label}
+    if dimension not in groups:
+        raise HTTPException(422, "Unknown dimension")
+    group = groups[dimension]
+    mentions = (db.query(FactAspectSentiment.fact_id, func.count().label("n"))
+                .filter_by(dataset_id=dataset_id).group_by(FactAspectSentiment.fact_id).subquery())
+    q = (db.query(group, func.count(FactReview.fact_id), func.avg(FactReview.rating),
+                  func.sum(case((FactReview.sentiment_label == "negative", 1), else_=0)), func.sum(mentions.c.n))
+         .select_from(FactReview).outerjoin(FactReview.category).outerjoin(FactReview.product)
+         .outerjoin(DimDate, FactReview.date_sk == DimDate.date_sk).outerjoin(DimSource, FactReview.source_sk == DimSource.source_sk)
+         .outerjoin(mentions, mentions.c.fact_id == FactReview.fact_id).filter(FactReview.dataset_id == dataset_id))
+    if filter_value:
+        q = q.filter(DimCategory.category_name == filter_value)
+    results = q.group_by(group).order_by(group).all()
 
     formatted_data = []
     for r in results:
@@ -175,6 +123,8 @@ def get_olap_query(
         neg_p = round((neg_c / count) * 100, 1) if count > 0 else 0.0
 
         val = avg_r if measure == "avg_rating" else (count if measure == "review_count" else neg_p)
+        if measure == "aspect_mentions":
+            val = int(r[4] or 0)
         formatted_data.append({
             "name": r[0] or "Unknown",
             "value": val,
@@ -198,35 +148,17 @@ def get_analytics_trends(
     category: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
-    q = (
-        db.query(
-            DimDate.year,
-            DimDate.month,
-            DimDate.month_name,
-            func.avg(FactReview.rating),
-            func.count(FactReview.fact_id),
-            func.avg(FactReview.sentiment_score)
-        )
-        .join(DimDate, FactReview.date_sk == DimDate.date_sk)
-        .filter(FactReview.dataset_id == dataset_id)
-    )
-
+    grain = {"monthly": "month", "quarterly": "quarter", "weekly": "week"}.get(period)
+    if not grain:
+        raise HTTPException(422, "Unknown time period")
+    bucket = func.date_trunc(grain, FactReview.review_date)
+    q = db.query(bucket, func.avg(FactReview.rating), func.count(FactReview.fact_id),
+                 func.avg(FactReview.sentiment_score)).filter(FactReview.dataset_id == dataset_id)
     if category:
-        q = q.join(DimCategory, FactReview.category_sk == DimCategory.category_sk).filter(DimCategory.category_name == category)
-
-    q = q.group_by(DimDate.year, DimDate.month, DimDate.month_name).order_by(DimDate.year.asc(), DimDate.month.asc())
-    rows = q.all()
-
-    trends = [
-        {
-            "period": f"{r[2][:3]} {r[0]}",
-            "avg_rating": round(float(r[3] or 0), 2),
-            "review_count": r[4] or 0,
-            "sentiment_score": round(float(r[5] or 0), 3)
-        }
-        for r in rows
-    ]
-
+        q = q.join(FactReview.category).filter(DimCategory.category_name == category)
+    trends = [{"period": day.date().isoformat(), "avg_rating": round(float(rating or 0), 2),
+               "review_count": count, "sentiment_score": round(float(score or 0), 3)}
+              for day, rating, count, score in q.group_by(bucket).order_by(bucket) if day]
     return trends
 
 
@@ -277,7 +209,17 @@ def get_sentiment_distribution(
     )
     dist_map = {r[0]: r[1] for r in dist if r[0]}
 
+    groups = {}
+    if group_by == "category":
+        rows = (db.query(DimCategory.category_name, FactReview.sentiment_label, func.count())
+                .select_from(FactReview).join(FactReview.category).filter(FactReview.dataset_id == dataset_id)
+                .group_by(DimCategory.category_name, FactReview.sentiment_label))
+        for name, label, n in rows:
+            group = groups.setdefault(name, {"group": name, "positive": 0, "negative": 0, "neutral": 0})
+            if label:
+                group[label] = n
     return {
+        "by_group": list(groups.values()),
         "positive": dist_map.get("positive", 0),
         "negative": dist_map.get("negative", 0),
         "neutral": dist_map.get("neutral", 0)

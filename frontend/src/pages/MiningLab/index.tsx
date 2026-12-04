@@ -16,7 +16,7 @@ import {
   Info,
 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { miningApi } from '../../services/api'
+import { analyticsApi, miningApi } from '../../services/api'
 import { useAppStore } from '../../store/appStore'
 import { useToast } from '../../components/ui/ToastProvider'
 import SentimentBar from '../../components/charts/SentimentBar'
@@ -46,12 +46,15 @@ export const MiningLab: React.FC = () => {
 
   // Mutations
   const sentimentMutation = useMutation({
-    mutationFn: () => miningApi.runSentiment(activeDatasetId!),
+    mutationFn: async () => {
+      await miningApi.runSentiment(activeDatasetId!)
+      return miningApi.runAspects(activeDatasetId!)
+    },
     onSuccess: () => {
       toast('VADER & Aspect Sentiment Mining complete!', 'success')
       queryClient.invalidateQueries({ queryKey: ['mining-sentiment', activeDatasetId] })
     },
-    onError: (err: any) => toast(err?.message || 'Sentiment mining failed', 'error'),
+    onError: (err: any) => toast(err?.response?.data?.detail || err?.message || 'Sentiment mining failed', 'error'),
   })
 
   const topicMutation = useMutation({
@@ -60,7 +63,7 @@ export const MiningLab: React.FC = () => {
       toast(`TF-IDF + NMF Topic modeling extracted ${nTopics} topics!`, 'success')
       queryClient.invalidateQueries({ queryKey: ['mining-topics', activeDatasetId] })
     },
-    onError: (err: any) => toast(err?.message || 'Topic mining failed', 'error'),
+    onError: (err: any) => toast(err?.response?.data?.detail || err?.message || 'Topic mining failed', 'error'),
   })
 
   const clusterMutation = useMutation({
@@ -69,7 +72,7 @@ export const MiningLab: React.FC = () => {
       toast(`K-Means clustering completed with k=${kClusters}!`, 'success')
       queryClient.invalidateQueries({ queryKey: ['mining-clusters', activeDatasetId] })
     },
-    onError: (err: any) => toast(err?.message || 'Clustering failed', 'error'),
+    onError: (err: any) => toast(err?.response?.data?.detail || err?.message || 'Clustering failed', 'error'),
   })
 
   const associationMutation = useMutation({
@@ -78,16 +81,30 @@ export const MiningLab: React.FC = () => {
       toast('Apriori Frequent Itemsets & Rules generated!', 'success')
       queryClient.invalidateQueries({ queryKey: ['mining-rules', activeDatasetId] })
     },
-    onError: (err: any) => toast(err?.message || 'Association rule mining failed', 'error'),
+    onError: (err: any) => toast(err?.response?.data?.detail || err?.message || 'Association rule mining failed', 'error'),
   })
 
   // Queries for results
-  const { data: sentimentResult } = useQuery({
+  const {data: sentiment} = useQuery({
     queryKey: ['mining-sentiment', activeDatasetId],
-    queryFn: async () => (await miningApi.history(activeDatasetId!)).data,
-    enabled: activeDatasetId !== null,
+    queryFn: async () => (await analyticsApi.sentimentDist(activeDatasetId!, 'category')).data,
+    enabled: !!activeDatasetId,
   })
-
+  const {data: topics} = useQuery({
+    queryKey: ['mining-topics', activeDatasetId],
+    queryFn: () => miningApi.latest(activeDatasetId!, 'topics'),
+    enabled: !!activeDatasetId,
+  })
+  const {data: clusters} = useQuery({
+    queryKey: ['mining-clusters', activeDatasetId],
+    queryFn: () => miningApi.latest(activeDatasetId!, 'clustering'),
+    enabled: !!activeDatasetId,
+  })
+  const {data: rules} = useQuery({
+    queryKey: ['mining-rules', activeDatasetId],
+    queryFn: () => miningApi.latest(activeDatasetId!, 'association'),
+    enabled: !!activeDatasetId,
+  })
   if (!activeDatasetId) {
     return (
       <EmptyState
@@ -104,127 +121,11 @@ export const MiningLab: React.FC = () => {
     setDrawerOpen(true)
   }
 
-  // Demo fallback data if models haven't been run yet
   const sentimentPieData = [
-    { name: 'Positive', value: 58, color: '#377E75' },
-    { name: 'Neutral', value: 16, color: '#D9D8CC' },
-    { name: 'Negative', value: 26, color: '#E36B4B' },
+    {name: 'Positive', value: sentiment?.positive ?? 0, color: '#377E75'},
+    {name: 'Neutral', value: sentiment?.neutral ?? 0, color: '#D9D8CC'},
+    {name: 'Negative', value: sentiment?.negative ?? 0, color: '#E36B4B'},
   ]
-
-  const mockTopics = [
-    {
-      id: 1,
-      name: 'Battery Performance & Overheating',
-      keywords: ['battery', 'drain', 'charge', 'hot', 'thermal', 'overheat'],
-      count: 320,
-      representative: [
-        {
-          id: 101,
-          text: 'Battery life drops from 100% to 40% in just 3 hours of light usage, and the backplate gets hot.',
-          rating: 2,
-          date: '2024-04-12',
-          sentiment: 'negative' as const,
-        },
-      ],
-    },
-    {
-      id: 2,
-      name: 'Display Clarity & Refresh Rate',
-      keywords: ['screen', 'display', '120hz', 'color', 'brightness', 'oled'],
-      count: 480,
-      representative: [
-        {
-          id: 102,
-          text: 'The OLED panel is simply gorgeous outdoors under direct sunlight with buttery smooth scrolling.',
-          rating: 5,
-          date: '2024-04-10',
-          sentiment: 'positive' as const,
-        },
-      ],
-    },
-    {
-      id: 3,
-      name: 'Bluetooth Pairing & Stutter',
-      keywords: ['bluetooth', 'disconnect', 'pairing', 'audio', 'latency', 'glitch'],
-      count: 210,
-      representative: [
-        {
-          id: 103,
-          text: 'Frequent audio dropouts when phone is in my pocket while walking outdoors.',
-          rating: 2,
-          date: '2024-04-08',
-          sentiment: 'negative' as const,
-        },
-      ],
-    },
-  ]
-
-  const mockClusters = [
-    {
-      id: 1,
-      label: 'Core Battery & Hardware Friction',
-      size: 420,
-      keywords: ['battery', 'drain', 'charger', 'overheat'],
-      sentiment: { positive: 12, neutral: 18, negative: 70 },
-      reviews: [
-        {
-          id: 201,
-          text: 'Drains battery while idle overnight and gets warm during rapid charge.',
-          rating: 2,
-          date: '2024-05-01',
-          sentiment: 'negative' as const,
-        },
-      ],
-    },
-    {
-      id: 2,
-      label: 'Premium Build & Aesthetic Enthusiasts',
-      size: 610,
-      keywords: ['design', 'chassis', 'feel', 'finish', 'aluminum'],
-      sentiment: { positive: 82, neutral: 12, negative: 6 },
-      reviews: [
-        {
-          id: 202,
-          text: 'The titanium finish feels amazing in hand, truly a high-end luxury piece.',
-          rating: 5,
-          date: '2024-05-02',
-          sentiment: 'positive' as const,
-        },
-      ],
-    },
-  ]
-
-  const mockRules: AssociationRule[] = [
-    {
-      antecedents: ['battery_drain'],
-      consequents: ['overheating'],
-      support: 0.082,
-      confidence: 0.64,
-      lift: 3.42,
-    },
-    {
-      antecedents: ['firmware_update'],
-      consequents: ['bluetooth_drop'],
-      support: 0.051,
-      confidence: 0.52,
-      lift: 2.88,
-    },
-    {
-      antecedents: ['camera_lens', 'low_light'],
-      consequents: ['grainy_artifacts'],
-      support: 0.043,
-      confidence: 0.48,
-      lift: 2.35,
-    },
-    {
-      antecedents: ['fast_charger'],
-      consequents: ['cable_fraying'],
-      support: 0.038,
-      confidence: 0.41,
-      lift: 2.15,
-    },
-  ]
-
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
       {/* Header */}
@@ -328,9 +229,7 @@ export const MiningLab: React.FC = () => {
                 </ResponsiveContainer>
               </div>
               <div className="flex items-center gap-4 text-xs font-mono mt-2">
-                <span className="text-teal font-semibold">58% Positive</span>
-                <span className="text-stone font-semibold">16% Neutral</span>
-                <span className="text-coral font-semibold">26% Negative</span>
+                {sentimentPieData.map(e => <span key={e.name}>{e.value} {e.name}</span>)}
               </div>
             </div>
 
@@ -341,27 +240,9 @@ export const MiningLab: React.FC = () => {
                 Sentiment by Product Category
               </h4>
               <div className="space-y-3 pt-2">
-                <div>
-                  <div className="flex justify-between text-xs font-mono mb-1">
-                    <span className="text-pine font-medium">Smartphones</span>
-                    <span className="text-graphite">1,240 reviews</span>
-                  </div>
-                  <SentimentBar positive={720} neutral={180} negative={340} />
-                </div>
-                <div>
-                  <div className="flex justify-between text-xs font-mono mb-1">
-                    <span className="text-pine font-medium">Laptops</span>
-                    <span className="text-graphite">860 reviews</span>
-                  </div>
-                  <SentimentBar positive={510} neutral={120} negative={230} />
-                </div>
-                <div>
-                  <div className="flex justify-between text-xs font-mono mb-1">
-                    <span className="text-pine font-medium">Wearables</span>
-                    <span className="text-graphite">480 reviews</span>
-                  </div>
-                  <SentimentBar positive={220} neutral={80} negative={180} />
-                </div>
+                {sentiment?.by_group?.map((g: {group: string, positive: number, neutral: number, negative: number}) =>
+                  <div key={g.group}>{g.group}<SentimentBar positive={g.positive} neutral={g.neutral} negative={g.negative} /></div>)}
+
               </div>
             </div>
           </div>
@@ -407,16 +288,16 @@ export const MiningLab: React.FC = () => {
 
           {/* Topics Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {mockTopics.map((topic) => (
+            {(topics?.topics ?? []).map((topic: {id: number, keywords: string[], doc_count: number, representative_reviews?: Review[]}) => (
               <div
                 key={topic.id}
                 className="card-editorial space-y-3 border-t-4 border-t-teal hover:shadow-md transition-shadow"
               >
                 <div className="flex items-center justify-between">
                   <span className="badge-neutral font-mono">Topic #{topic.id}</span>
-                  <span className="text-xs font-mono text-graphite">{topic.count} reviews</span>
+                  <span className="text-xs font-mono text-graphite">{topic.doc_count} reviews</span>
                 </div>
-                <h4 className="font-display font-semibold text-pine text-base">{topic.name}</h4>
+                <h4 className="font-display font-semibold text-pine text-base">{topic.keywords.slice(0, 3).join(', ')}</h4>
 
                 <div className="flex flex-wrap gap-1">
                   {topic.keywords.map((kw, i) => (
@@ -428,7 +309,7 @@ export const MiningLab: React.FC = () => {
 
                 <div className="pt-2 border-t border-stone/40">
                   <button
-                    onClick={() => openDrawer(`Topic #${topic.id}: ${topic.name}`, topic.representative)}
+                    onClick={() => openDrawer(`Topic #${topic.id}: ${topic.keywords.slice(0, 3).join(', ')}`, topic.representative_reviews ?? [])}
                     className="text-xs font-mono text-teal hover:underline"
                   >
                     View Representative Reviews →
@@ -478,12 +359,12 @@ export const MiningLab: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {mockClusters.map((c) => (
-              <div key={c.id} className="card-editorial space-y-4 border-l-4 border-l-pine">
+            {(clusters?.clusters ?? []).map((c: {cluster_id: number, size: number, top_keywords: string[], representative_reviews?: Review[], sentiment_distribution?: Record<string, number>}) => (
+              <div key={c.cluster_id} className="card-editorial space-y-4 border-l-4 border-l-pine">
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="section-label">Cluster {c.id}</span>
-                    <h4 className="font-display text-lg font-semibold text-pine">{c.label}</h4>
+                    <span className="section-label">Cluster {c.cluster_id}</span>
+                    <h4 className="font-display text-lg font-semibold text-pine">{c.top_keywords.slice(0, 3).join(', ')}</h4>
                   </div>
                   <span className="font-mono text-xs text-graphite">{c.size} reviews</span>
                 </div>
@@ -493,7 +374,7 @@ export const MiningLab: React.FC = () => {
                     Centroid Keywords:
                   </span>
                   <div className="flex flex-wrap gap-1">
-                    {c.keywords.map((kw, i) => (
+                    {c.top_keywords.map((kw, i) => (
                       <span key={i} className="badge-neutral">
                         {kw}
                       </span>
@@ -506,15 +387,15 @@ export const MiningLab: React.FC = () => {
                     Sentiment Distribution:
                   </span>
                   <SentimentBar
-                    positive={c.sentiment.positive}
-                    neutral={c.sentiment.neutral}
-                    negative={c.sentiment.negative}
+                    positive={c.sentiment_distribution?.positive ?? 0}
+                    neutral={c.sentiment_distribution?.neutral ?? 0}
+                    negative={c.sentiment_distribution?.negative ?? 0}
                   />
                 </div>
 
                 <div className="pt-2 border-t border-stone/40">
                   <button
-                    onClick={() => openDrawer(`Cluster ${c.id}: ${c.label}`, c.reviews)}
+                    onClick={() => openDrawer(`Cluster ${c.cluster_id}: ${c.top_keywords.slice(0, 3).join(', ')}`, c.representative_reviews ?? [])}
                     className="text-xs font-mono text-teal hover:underline"
                   >
                     Inspect Cluster Samples →
@@ -618,7 +499,7 @@ export const MiningLab: React.FC = () => {
                   ),
                 },
               ]}
-              data={mockRules}
+              data={rules?.rules ?? []}
               pageSize={5}
             />
           </div>

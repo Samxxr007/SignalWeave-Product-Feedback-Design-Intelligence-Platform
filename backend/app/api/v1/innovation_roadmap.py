@@ -33,9 +33,9 @@ def format_scenario(s: RoadmapScenario) -> dict:
             "improvements": [
                 {
                     "aspect": imp.get("aspect") or imp.get("aspect_name"),
-                    "pain_score": round(float(imp.get("pain_score") or imp.get("pain_index") or 50.0), 1),
-                    "effort": float(imp.get("effort") or 5.0),
-                    "reviews": int(imp.get("reviews") or imp.get("reviews_addressed") or 20)
+                    "pain_score": round(float(imp.get("pain_score") or imp.get("pain_index") or 0.0), 1),
+                    "effort": float(imp.get("effort_estimate") or imp.get("effort") or 5.0),
+                    "reviews": int(imp.get("reviews") or imp.get("reviews_addressed") or imp.get("negative_count") or 0)
                 }
                 for imp in improvements
             ]
@@ -53,20 +53,7 @@ def run_roadmap_simulation_frontend(payload: dict = Body(...), db: Session = Dep
 
     res = simulate_roadmap(db, dataset_id, scenario_name, improvements)
 
-    # Save scenario
-    scenario = RoadmapScenario(
-        dataset_id=dataset_id,
-        name=scenario_name,
-        improvements=improvements,
-        total_reviews_addressed=res.get("reviews_addressed", 0),
-        estimated_pain_reduction=res.get("estimated_pain_reduction", 0.0),
-        is_estimate=True,
-        estimate_disclaimer="This is an estimated planning scenario, not a guaranteed business outcome."
-    )
-    db.add(scenario)
-    db.commit()
-    db.refresh(scenario)
-
+    scenario = db.get(RoadmapScenario, res["scenario_id"])
     return format_scenario(scenario)
 
 

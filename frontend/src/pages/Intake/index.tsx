@@ -10,7 +10,7 @@ import type { Dataset, ValidationResult } from '../../types'
 const INTERNAL_FIELDS = [
   { key: 'review_text', label: 'Review Text', required: true },
   { key: 'rating', label: 'Rating (1-5)', required: true },
-  { key: 'review_date', label: 'Review Date', required: false },
+  { key: 'review_date', label: 'Review Date', required: true },
   { key: 'product_name', label: 'Product Name', required: true },
   { key: 'category', label: 'Category', required: false },
   { key: 'source', label: 'Feedback Source', required: false },
@@ -23,8 +23,8 @@ export const Intake: React.FC = () => {
 
   const [dragOver, setDragOver] = useState(false)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [uploadedDatasetId, setUploadedDatasetId] = useState<number | null>(null)
-  const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
+  const uploadedDatasetId = activeDatasetId
+  const [mappingEdits, setColumnMapping] = useState<Record<string, string>>({})
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null)
   const [reasonsExpanded, setReasonsExpanded] = useState(false)
 
@@ -41,6 +41,9 @@ export const Intake: React.FC = () => {
     enabled: uploadedDatasetId !== null,
   })
 
+  const columnMapping = { ...previewData?.mapping, ...mappingEdits }
+  const loaded = datasets?.find(d => d.id === uploadedDatasetId)?.status === "loaded"
+
   // Upload Mutation
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -49,7 +52,6 @@ export const Intake: React.FC = () => {
     },
     onSuccess: (data) => {
       toast('Dataset file staged successfully!', 'success')
-      setUploadedDatasetId(data.id)
       setActiveDataset(data.id, data.name)
       queryClient.invalidateQueries({ queryKey: ['datasets'] })
     },
@@ -178,7 +180,7 @@ export const Intake: React.FC = () => {
               </div>
               <button
                 onClick={() => validateMutation.mutate()}
-                disabled={validateMutation.isPending}
+                disabled={loaded || validateMutation.isPending}
                 className="btn-primary"
               >
                 {validateMutation.isPending ? 'Validating...' : 'Validate Schema'}
@@ -199,7 +201,7 @@ export const Intake: React.FC = () => {
                   <select
                     value={columnMapping[f.key] || ''}
                     onChange={(e) =>
-                      setColumnMapping((prev) => ({ ...prev, [f.key]: e.target.value }))
+                      { setColumnMapping(prev => ({ ...prev, [f.key]: e.target.value })); setValidationResult(null) }
                     }
                     className="w-full text-xs font-mono p-2.5 rounded-lg border border-stone bg-ivory/30 focus:border-teal outline-none"
                   >
@@ -225,7 +227,7 @@ export const Intake: React.FC = () => {
                 </div>
                 <button
                   onClick={() => loadWarehouseMutation.mutate()}
-                  disabled={loadWarehouseMutation.isPending || validationResult.passed === 0}
+                  disabled={loaded || loadWarehouseMutation.isPending || validationResult.passed === 0}
                   className="btn-coral flex items-center gap-2"
                 >
                   <Database size={16} />
@@ -335,7 +337,6 @@ export const Intake: React.FC = () => {
                 <button
                   onClick={() => {
                     setActiveDataset(d.id, d.name)
-                    setUploadedDatasetId(d.id)
                     toast(`Selected ${d.name} as active dataset`, 'info')
                   }}
                   className={`text-xs font-mono px-2 py-1 rounded transition-colors ${

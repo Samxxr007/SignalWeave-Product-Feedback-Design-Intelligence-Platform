@@ -56,6 +56,7 @@ export interface WarehouseStats {
 // ============================================================
 
 export interface PreprocessingStatus {
+  first_review_id?: number
   dataset_id: number
   status: 'pending' | 'running' | 'completed' | 'failed'
   processed_count: number

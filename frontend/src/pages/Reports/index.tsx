@@ -40,6 +40,12 @@ export const Reports: React.FC = () => {
     enabled: activeDatasetId !== null,
   })
 
+  const { data: recommendations } = useQuery({
+    queryKey: ['recommendations', activeDatasetId],
+    queryFn: async () => (await innovationApi.getRecommendations(activeDatasetId!)).data,
+    enabled: !!activeDatasetId,
+  })
+
   if (!activeDatasetId) {
     return (
       <EmptyState
@@ -73,17 +79,7 @@ export const Reports: React.FC = () => {
   }
 
   const handleExportRecommendations = () => {
-    const recs = {
-      project: 'SignalWeave',
-      dataset: activeDatasetName,
-      generated_at: new Date().toISOString(),
-      top_priority_fixes: (painData || []).slice(0, 5).map((p) => ({
-        aspect: p.aspect,
-        pain_score: p.pain_score,
-        target_remediation: 'Hardware/Firmware revision targeted in next release sprint.',
-      })),
-      strategic_summary: 'Focus engineering effort on battery thermal management and Bluetooth pairing reliability to yield maximum CSAT recovery.',
-    }
+    const recs = { dataset: activeDatasetName, recommendations }
     downloadJSON(recs, `signalweave-recommendations-${activeDatasetId}.json`)
     toast('Recommendations payload exported', 'success')
   }
@@ -138,6 +134,7 @@ export const Reports: React.FC = () => {
             <h3 className="font-display text-xl text-pine font-semibold">{activeDatasetName}</h3>
           </div>
           <button
+            disabled={!summary}
             onClick={handleExportSummary}
             className="btn-primary text-xs flex items-center gap-1.5 self-start"
           >
@@ -149,25 +146,25 @@ export const Reports: React.FC = () => {
           <div className="p-3 bg-ivory/50 rounded-xl border border-stone/60">
             <span className="text-[10px] font-mono uppercase text-graphite block">Total Reviews</span>
             <span className="font-mono text-xl font-bold text-pine">
-              {formatNumber(summary?.total_reviews || 2400)}
+              {formatNumber(summary?.total_reviews ?? 0)}
             </span>
           </div>
           <div className="p-3 bg-ivory/50 rounded-xl border border-stone/60">
             <span className="text-[10px] font-mono uppercase text-graphite block">Average Rating</span>
             <span className="font-mono text-xl font-bold text-teal">
-              {formatRating(summary?.avg_rating || 3.92)} / 5.0
+              {formatRating(summary?.avg_rating ?? 0)} / 5.0
             </span>
           </div>
           <div className="p-3 bg-ivory/50 rounded-xl border border-stone/60">
             <span className="text-[10px] font-mono uppercase text-graphite block">Negative Ratio</span>
             <span className="font-mono text-xl font-bold text-coral">
-              {formatPct(summary?.negative_pct || 22.4)}
+              {formatPct(summary?.negative_pct ?? 0)}
             </span>
           </div>
           <div className="p-3 bg-ivory/50 rounded-xl border border-stone/60">
             <span className="text-[10px] font-mono uppercase text-graphite block">Identified Aspects</span>
             <span className="font-mono text-xl font-bold text-pine">
-              {painData?.length || 18}
+              {painData?.length ?? 0}
             </span>
           </div>
         </div>
@@ -210,6 +207,7 @@ export const Reports: React.FC = () => {
               </p>
             </div>
             <button
+              disabled={!recommendations?.length}
               onClick={handleExportRecommendations}
               className="btn-ghost text-xs w-full flex items-center justify-center gap-1.5"
             >
@@ -229,6 +227,7 @@ export const Reports: React.FC = () => {
               </p>
             </div>
             <button
+              disabled={!miningRuns}
               onClick={() => {
                 downloadJSON(miningRuns || [], `mining-runs-${activeDatasetId}.json`)
                 toast('Mining history downloaded', 'success')

@@ -1,6 +1,9 @@
 import os
-import shutil
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
+from pathlib import Path
+from uuid import uuid4
+import json
+from collections import Counter
+from fastapi import APIRouter, Depends, UploadFile, File, Body, Form, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
 
@@ -29,7 +32,7 @@ async def upload_dataset(
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "csv"
     
     file_bytes = await file.read()
-    file_path = os.path.join(UPLOAD_DIR, f"{dataset_name}_{file.filename}")
+    file_path = os.path.join(UPLOAD_DIR, f"{uuid4().hex}.{ext}")
     with open(file_path, "wb") as f:
         f.write(file_bytes)
 
@@ -49,11 +52,28 @@ async def upload_dataset(
         is_sample=is_sample
     )
     db.add(dataset)
+    db.flush()
+
+    stage_records(db, dataset, df, auto_mapping)
     db.commit()
     db.refresh(dataset)
 
+    return {
+        "id": dataset.id,
+        "dataset_id": dataset.id,
+        "name": dataset.name,
+        "total_records": dataset.total_records,
+        "valid_records": dataset.valid_records,
+        "rejected_records": dataset.rejected_records,
+        "detected_columns": detected_columns,
+        "column_mapping": auto_mapping,
+        "status": dataset.status
+    }
+
+
+def stage_records(db, dataset, df, mapping):
     # Automatically stage and validate if mapping covers minimal requirements
-    mapped_df = apply_mapping(df, auto_mapping)
+    mapped_df = apply_mapping(df, mapping)
     validation_res = validate_dataframe(mapped_df, dataset.id)
 
     def clean_for_json(d: dict) -> dict:
@@ -102,19 +122,37 @@ async def upload_dataset(
     dataset.valid_records = validation_res.passed_count
     dataset.rejected_records = validation_res.failed_count
     dataset.status = "validated"
-    db.commit()
-    db.refresh(dataset)
+    dataset.column_mapping = mapping
+    reasons = Counter(reason for row in validation_res.rejected_rows for reason in row["validation_errors"])
+    return {"passed": dataset.valid_records, "failed": dataset.rejected_records,
+            "rejection_reasons": [{"reason": reason, "count": count} for reason, count in reasons.items()]}
 
-    return {
-        "dataset_id": dataset.id,
-        "name": dataset.name,
-        "total_records": dataset.total_records,
-        "valid_records": dataset.valid_records,
-        "rejected_records": dataset.rejected_records,
-        "detected_columns": detected_columns,
-        "column_mapping": auto_mapping,
-        "status": dataset.status
-    }
+
+def source_frame(dataset):
+    if dataset.file_path and Path(dataset.file_path).is_file():
+        df, _, error = parse_file(Path(dataset.file_path).read_bytes(), dataset.file_path)
+        if error:
+            raise HTTPException(400, error)
+        return df
+
+
+@router.post("/{dataset_id}/validate")
+def validate_mapping(dataset_id: int, mapping: Dict[str, str] = Body(...), db: Session = Depends(get_db)):
+    dataset = db.query(Dataset).filter_by(id=dataset_id).with_for_update().first()
+    if dataset is None:
+        raise HTTPException(404, "Dataset not found")
+    if dataset.status == "loaded":
+        raise HTTPException(409, "Upload a new copy to remap loaded reviews.")
+    frame = source_frame(dataset)
+    if frame is None:
+        raise HTTPException(409, "Original file unavailable. Upload a new copy to remap it.")
+    mapping = {k: v for k, v in mapping.items() if v}
+    if any(v not in frame.columns for v in mapping.values()):
+        raise HTTPException(422, "Choose columns present in the uploaded file.")
+    db.query(StagingReview).filter_by(dataset_id=dataset_id).delete()
+    report = stage_records(db, dataset, frame, mapping)
+    db.commit()
+    return report
 
 
 @router.get("", response_model=List[DatasetOut])
@@ -128,6 +166,11 @@ def preview_dataset(dataset_id: int, limit: int = 50, db: Session = Depends(get_
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+
+    frame = source_frame(dataset)
+    if frame is not None:
+        return {"columns": list(frame.columns), "rows": json.loads(frame.head(limit).to_json(orient="records", date_format="iso")),
+                "mapping": dataset.column_mapping or {}, "total": dataset.total_records}
 
     staging = db.query(StagingReview).filter(StagingReview.dataset_id == dataset_id).limit(limit).all()
     rows = [s.raw_data or {
@@ -170,10 +213,14 @@ def get_dataset_stats(dataset_id: int, db: Session = Depends(get_db)):
 @router.post("/{dataset_id}/load")
 @router.post("/{dataset_id}/load-warehouse")
 def load_to_warehouse(dataset_id: int, db: Session = Depends(get_db)):
-    dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    dataset = db.query(Dataset).filter_by(id=dataset_id).with_for_update().first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     
+    if dataset.status == "loaded":
+        return {"dataset_id": dataset_id, "loaded_count": 0, "status": "loaded", "skipped_count": 0, "errors": []}
+    if not dataset.valid_records:
+        raise HTTPException(409, "No valid records to load.")
     result = run_etl(db, dataset_id)
     return {
         "dataset_id": dataset_id,

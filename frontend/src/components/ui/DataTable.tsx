@@ -21,9 +21,10 @@ export function DataTable<T extends Record<string, any>>({
   pageSize = 10,
   onRowClick,
 }: DataTableProps<T>) {
-  const [currentPage, setCurrentPage] = useState(1)
+  const [requestedPage, setCurrentPage] = useState(1)
   const totalPages = Math.max(1, Math.ceil(data.length / pageSize))
 
+  const currentPage = Math.min(requestedPage, totalPages)
   const currentData = data.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
@@ -100,7 +101,7 @@ export function DataTable<T extends Record<string, any>>({
           <div className="flex items-center gap-2">
             <button
               disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              onClick={() => setCurrentPage(currentPage - 1)}
               className="p-1 rounded hover:bg-stone/50 disabled:opacity-30 disabled:hover:bg-transparent"
             >
               <ChevronLeft size={16} />
@@ -110,7 +111,7 @@ export function DataTable<T extends Record<string, any>>({
             </span>
             <button
               disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => setCurrentPage(currentPage + 1)}
               className="p-1 rounded hover:bg-stone/50 disabled:opacity-30 disabled:hover:bg-transparent"
             >
               <ChevronRight size={16} />

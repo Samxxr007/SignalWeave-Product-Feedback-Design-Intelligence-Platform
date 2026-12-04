@@ -95,6 +95,7 @@ def reject_feature_request(feature_id: int, db: Session = Depends(get_db)):
 @router.get("/innovation/feature-requests/themes")
 def get_feature_themes(dataset_id: int = Query(...), db: Session = Depends(get_db)):
     requests = db.query(FeatureRequest).filter(FeatureRequest.dataset_id == dataset_id).all()
+    requests = [r for r in requests if r.analyst_confirmed is True]
     themes_map = {}
     for r in requests:
         thm = r.theme or "General Improvements"

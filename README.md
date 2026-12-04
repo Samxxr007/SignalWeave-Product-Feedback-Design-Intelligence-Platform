@@ -57,6 +57,8 @@ cd backend
 pip install -r requirements.txt
 cp .env.example .env  # Edit with your credentials
 alembic upgrade head
+python data/seed_aspects.py
+python -m nltk.downloader stopwords wordnet
 python data/generate_dataset.py  # Generate sample data
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```

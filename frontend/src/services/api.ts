@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API = axios.create({ baseURL: 'http://localhost:8000/api/v1' })
+const API = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1' })
 
 // Datasets
 export const datasetsApi = {
@@ -18,9 +18,9 @@ export const datasetsApi = {
 
 // Preprocessing
 export const preprocessingApi = {
-  run: (datasetId: number) => API.post(`/preprocessing/${datasetId}/run`),
+  run: (datasetId: number, params?: object) => API.post(`/preprocessing/${datasetId}/run`, null, { params }),
   status: (datasetId: number) => API.get(`/preprocessing/${datasetId}/status`),
-  inspect: (datasetId: number, reviewId: number) => API.get(`/preprocessing/${datasetId}/inspect/${reviewId}`),
+  inspect: (datasetId: number, reviewId: number, params?: object) => API.get(`/preprocessing/${datasetId}/inspect/${reviewId}`, { params }),
   qualityReport: (datasetId: number) => API.get(`/preprocessing/${datasetId}/quality-report`),
 }
 
@@ -45,6 +45,12 @@ export const miningApi = {
     API.post(`/mining/clustering/run?dataset_id=${datasetId}&k=${k}`),
   runAssociation: (datasetId: number, minSupport = 0.05, minConfidence = 0.3) =>
     API.post(`/mining/association/run?dataset_id=${datasetId}&min_support=${minSupport}&min_confidence=${minConfidence}`),
+  latest: async (id: number, algorithm: string) => {
+    const r = await API.get(`/datasets/${id}/${algorithm}/latest`, {
+      validateStatus: status => status === 404 || (status >= 200 && status < 300),
+    })
+    return r.status === 404 ? {} : r.data
+  },
   history: (datasetId: number) => API.get(`/mining/history?dataset_id=${datasetId}`),
   getResult: (runId: number) => API.get(`/mining/results/${runId}`),
   getAspectDictionary: () => API.get('/mining/aspect-dictionary'),

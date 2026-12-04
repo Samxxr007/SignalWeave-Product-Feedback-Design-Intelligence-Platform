@@ -72,86 +72,9 @@ export const FeatureRequests: React.FC = () => {
   }
 
   // Fallback demo items if backend cold
-  const items: FeatureRequest[] =
-    requestsData && requestsData.length > 0
-      ? requestsData
-      : [
-          {
-            id: 1,
-            raw_text: 'Please add a native dark mode toggle for the companion mobile app!',
-            pattern_matched: 'please add [X]',
-            confidence: 0.92,
-            product: 'Companion App',
-            status: 'pending',
-            created_at: '2024-05-01',
-          },
-          {
-            id: 2,
-            raw_text: 'I really wish this had multi-device bluetooth switching with a physical button.',
-            pattern_matched: 'wish this had [X]',
-            confidence: 0.88,
-            product: 'SonicBuds Active',
-            status: 'pending',
-            created_at: '2024-05-03',
-          },
-          {
-            id: 3,
-            raw_text: 'It would be amazing if you could export recorded audio directly to lossless FLAC.',
-            pattern_matched: 'would be amazing if [X]',
-            confidence: 0.79,
-            product: 'HomePod Studio',
-            status: 'confirmed',
-            created_at: '2024-04-28',
-          },
-          {
-            id: 4,
-            raw_text: 'Would love to see an integrated battery health diagnostic percentage in settings.',
-            pattern_matched: 'would love to see [X]',
-            confidence: 0.85,
-            product: 'PhoneX Pro',
-            status: 'confirmed',
-            created_at: '2024-04-25',
-          },
-          {
-            id: 5,
-            raw_text: 'I suggest lowering the shipping fee because delivery was slow.',
-            pattern_matched: 'I suggest [X]',
-            confidence: 0.45,
-            product: 'Logistics',
-            status: 'rejected',
-            created_at: '2024-04-22',
-          },
-        ]
+  const items: FeatureRequest[] = requestsData ?? []
 
-  const themes: FeatureTheme[] =
-    themesData && themesData.length > 0
-      ? themesData
-      : [
-          {
-            theme: 'Battery & Power Diagnostics',
-            mention_count: 24,
-            sample_texts: [
-              'Add battery health percentage in settings',
-              'Include charging cycle count indicator',
-            ],
-          },
-          {
-            theme: 'Multi-Point Bluetooth Device Switching',
-            mention_count: 18,
-            sample_texts: [
-              'Wish it could pair to PC and phone simultaneously',
-              'Add dedicated physical pairing switch',
-            ],
-          },
-          {
-            theme: 'Dark Mode & Visual Theming',
-            mention_count: 15,
-            sample_texts: [
-              'Native OLED black theme for companion app',
-              'Customizable accent colors',
-            ],
-          },
-        ]
+  const themes: FeatureTheme[] = themesData ?? []
 
   const filteredItems = items.filter((r) => {
     if (statusFilter === 'all') return true
